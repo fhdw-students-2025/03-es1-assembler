@@ -9,6 +9,7 @@ import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.function.Consumer;
@@ -56,7 +57,7 @@ public class SyntaxChecker {
     private void checkLabelUses() {
         for (Instruction instruction : labelUses) {
             String name = instruction.operand();
-            if (!definedLabels.containsKey(name.toUpperCase())) {
+            if (!definedLabels.containsKey(name.toUpperCase(Locale.ROOT))) {
                 String hint = name.matches(HEX_PATTERN) ? " (an address has exactly two hex digits 00-FF)" : "";
                 addError(instruction.lineNumber(), "undefined label \"" + name + "\"" + hint);
             }
@@ -98,13 +99,10 @@ public class SyntaxChecker {
     private void checkCalls(List<Instruction> instructions) {
         List<Instruction> calls = instructions.stream().filter(this::isCall).toList();
         List<Instruction> returns = instructions.stream().filter(this::isReturn).toList();
+        // It could be the call or the return that is missing, and it already has its own error
+        boolean hasMalformedCall = instructions.stream().anyMatch(this::isMalformedCall);
 
-        // The meaning of a CALL with too many operands is unknown, it already has its own error
-        if (instructions.stream().anyMatch(this::isMalformedCall)) {
-            return;
-        }
-
-        if (calls.isEmpty()) {
+        if (calls.isEmpty() && !hasMalformedCall) {
             returns.forEach(instruction -> addError(instruction.lineNumber(),
                     "\"CALL\" without an address returns from a routine, but no routine is called"));
         }
@@ -112,18 +110,19 @@ public class SyntaxChecker {
         Set<String> checkedRoutines = new HashSet<>();
         Set<Integer> nestedCallLines = new HashSet<>();
         for (Instruction call : calls) {
-            String name = call.operand().toUpperCase();
+            String name = call.operand().toUpperCase(Locale.ROOT);
             if (definedLabels.containsKey(name)) {
                 if (checkedRoutines.add(name)) {
                     checkRoutine(name, instructions, nestedCallLines);
                 }
-            } else if (isValidAddress(call.operand()) && returns.isEmpty()) {
+            } else if (isValidAddress(call.operand()) && returns.isEmpty() && !hasMalformedCall) {
                 addError(call.lineNumber(), "\"CALL\" has no returning \"CALL\" in the program");
             }
         }
     }
 
     // Reads from the label to the first return. Jumps inside the routine are not followed.
+    // Also stops at an unclear CALL: if it is meant as the return, the routine ends there.
     private void checkRoutine(String name, List<Instruction> instructions, Set<Integer> nestedCallLines) {
         int labelLine = definedLabels.get(name);
 
@@ -131,7 +130,7 @@ public class SyntaxChecker {
             if (instruction.lineNumber() < labelLine) {
                 continue;
             }
-            if (isReturn(instruction)) {
+            if (isReturn(instruction) || isUnclearCall(instruction)) {
                 return;
             }
             if (isCall(instruction) && nestedCallLines.add(instruction.lineNumber())) {
@@ -142,16 +141,22 @@ public class SyntaxChecker {
         addError(labelLine, "routine \"" + name + "\" has no returning \"CALL\"");
     }
 
+    // Surplus operands are reported in validateOptionalAddress, the first one shows that it is a call
     private boolean isCall(Instruction instruction) {
-        return isOptionalAddress(instruction) && instruction.operands().size() == 1;
+        return isOptionalAddress(instruction) && instruction.hasOperand() && isAddressOrLabelName(instruction.operand());
     }
 
     private boolean isReturn(Instruction instruction) {
         return isOptionalAddress(instruction) && !instruction.hasOperand();
     }
 
+    // Neither a call nor a return, e.g. "CALL ;return"
+    private boolean isUnclearCall(Instruction instruction) {
+        return isOptionalAddress(instruction) && instruction.hasOperand() && !isAddressOrLabelName(instruction.operand());
+    }
+
     private boolean isMalformedCall(Instruction instruction) {
-        return isOptionalAddress(instruction) && instruction.operands().size() > 1;
+        return isOptionalAddress(instruction) && (instruction.operands().size() > 1 || isUnclearCall(instruction));
     }
 
     private boolean isOptionalAddress(Instruction instruction) {
@@ -187,6 +192,10 @@ public class SyntaxChecker {
     @SuppressWarnings("BooleanMethodIsAlwaysInverted")
     private boolean isValidAddress(String adr) {
         return adr.matches(ADDRESS_PATTERN);
+    }
+
+    private boolean isAddressOrLabelName(String operand) {
+        return isValidAddress(operand) || operand.matches(LABEL_NAME_PATTERN);
     }
 
     private void validateTokenDefinition(Instruction instruction) {
@@ -226,7 +235,7 @@ public class SyntaxChecker {
     private void addError(int lineNumber, String message) {
         errors.add(new SyntaxError(lineNumber, message));
     }
-    
+
     public List<String> getErrors() {
         return errors.stream()
                 .sorted(Comparator.comparingInt(SyntaxError::lineNumber))

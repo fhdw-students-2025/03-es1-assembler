@@ -12,6 +12,7 @@ import java.nio.file.Path;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
+import java.util.Locale;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -71,6 +72,18 @@ class AssemblerTest {
     @Test
     void forwardLabel() throws Exception {
         assertCode("804" + "3" + "4", "JUMP end", "ADD", "end:", "SUB");
+    }
+
+    // In Turkish the upper case of "i" is a dotted "I"
+    @Test
+    void labelsDoNotDependOnTheSystemLanguage() throws Exception {
+        Locale original = Locale.getDefault();
+        Locale.setDefault(Locale.of("tr", "TR"));
+        try {
+            assertCode("F06" + "806" + "F", "call Init", "jump INIT", "init:", "call");
+        } finally {
+            Locale.setDefault(original);
+        }
     }
 
     @Test
