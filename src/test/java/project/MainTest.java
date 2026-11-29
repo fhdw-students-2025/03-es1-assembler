@@ -23,6 +23,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
 /** Runs the command line program: exit code, messages and whether an output file is written. */
 class MainTest {
@@ -42,6 +43,7 @@ class MainTest {
         source = dir.resolve("program.asm");
         output = dir.resolve("program.hex");
         System.setErr(new PrintStream(err, true, StandardCharsets.UTF_8));
+        answerPrompt(""); // an unexpected prompt must not block the test run
     }
 
     @AfterEach
@@ -156,18 +158,61 @@ class MainTest {
         assertEquals("ADD\n", Files.readString(source));
     }
 
-    @Test
-    void sourceIsADirectory() {
-        assertEquals(1, new CommandLine(new Main()).execute(dir.toString(), output.toString()));
+    // The overwrite prompt would be pointless, because the run can't succeed
+    private void assertFailsWithoutPrompt(int exitCode, String message) {
+        assertEquals(1, exitCode);
         assertNoCrash();
+        assertTrue(messages().contains(message), messages());
+        assertFalse(messages().contains("Overwrite?"), messages());
+    }
+
+    @Test
+    void sourceIsADirectory() throws Exception {
+        Files.writeString(output, "old");
+        source = dir;
+
+        assertFailsWithoutPrompt(execute(), "Source is a directory");
+    }
+
+    @Test
+    void sourceIsNotReadable() throws Exception {
+        Files.writeString(source, "ADD");
+        Files.writeString(output, "old");
+        assumeTrue(source.toFile().setReadable(false) && !Files.isReadable(source));
+
+        assertFailsWithoutPrompt(execute(), "Source file is not readable");
+    }
+
+    @Test
+    void outputIsADirectory() throws Exception {
+        output = Files.createDirectory(dir.resolve("folder"));
+
+        assertFailsWithoutPrompt(run("ADD"), "Output is a directory");
+    }
+
+    @Test
+    void outputIsNotWritable() throws Exception {
+        Files.writeString(output, "old");
+        assumeTrue(output.toFile().setWritable(false) && !Files.isWritable(output));
+
+        assertFailsWithoutPrompt(run("ADD"), "Output file is not writable");
+        assertEquals("old", Files.readString(output));
     }
 
     @Test
     void outputFolderDoesNotExist() throws Exception {
         output = dir.resolve("missing").resolve("program.hex");
 
-        assertEquals(1, run("ADD"));
-        assertNoCrash();
+        assertFailsWithoutPrompt(run("ADD"), "Output folder does not exist");
+    }
+
+    @Test
+    void outputFolderIsNotWritable() throws Exception {
+        Path folder = Files.createDirectory(dir.resolve("folder"));
+        output = folder.resolve("program.hex");
+        assumeTrue(folder.toFile().setWritable(false) && !Files.isWritable(folder));
+
+        assertFailsWithoutPrompt(run("ADD"), "I/O error");
     }
 
     @ParameterizedTest
