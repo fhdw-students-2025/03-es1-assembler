@@ -8,6 +8,7 @@ import project.records.InstructionDefinition;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 
 import static project.constants.InstructionSet.INSTRUCTIONS;
@@ -97,7 +98,7 @@ public class CodeGenerator {
     private void generateLabel(Instruction instruction) {
         if (collectingLabels) {
             String mnemonic = instruction.mnemonic();
-            String name = mnemonic.substring(0, mnemonic.length() - LABEL_SUFFIX.length()).toUpperCase();
+            String name = mnemonic.substring(0, mnemonic.length() - LABEL_SUFFIX.length()).toUpperCase(Locale.ROOT);
             labels.put(name, machineCode.size());
         }
     }
@@ -111,7 +112,7 @@ public class CodeGenerator {
     }
 
     private void generateValueOp(Instruction instruction) {
-        values.add(instruction.operand().toUpperCase());
+        values.add(instruction.operand().toUpperCase(Locale.ROOT));
     }
 
     private void generateAdr(Instruction instruction) throws GenerationException {
@@ -126,7 +127,7 @@ public class CodeGenerator {
     //if operand is registered in labels, label address is used
     private int resolveAddress(Instruction instruction) throws GenerationException {
         String operand = instruction.operand();
-        Integer labelAddress = labels.get(operand.toUpperCase());
+        Integer labelAddress = labels.get(operand.toUpperCase(Locale.ROOT));
         int address = labelAddress != null ? labelAddress : Integer.parseInt(operand, HEX_RADIX);
 
         if (address >= MEMORY_SIZE) {

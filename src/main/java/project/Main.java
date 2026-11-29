@@ -5,6 +5,7 @@ import java.io.IOException;
 import java.io.InputStreamReader;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.Locale;
 import java.util.Set;
 import java.util.concurrent.Callable;
 
@@ -37,6 +38,11 @@ public class Main implements Callable<Integer> {
                 System.err.println("Source and output file must be different: " + outputPath);
                 return 2;
             }
+            String fileProblem = findFileProblem(sourcePath, outputPath);
+            if (fileProblem != null) {
+                System.err.println(fileProblem);
+                return 1;
+            }
             if (Files.exists(outputPath) && !confirmOverwrite(outputPath)) {
                 System.err.println("Aborted. " + outputPath + " was not changed.");
                 return 1;
@@ -58,6 +64,26 @@ public class Main implements Callable<Integer> {
         }
     }
 
+    // Returns null if both paths can be used
+    private static String findFileProblem(Path source, Path output) {
+        if (Files.isDirectory(source)) {
+            return "Source is a directory: " + source;
+        }
+        if (!Files.isReadable(source)) {
+            return "Source file is not readable: " + source;
+        }
+        if (Files.isDirectory(output)) {
+            return "Output is a directory: " + output;
+        }
+        if (Files.exists(output) && !Files.isWritable(output)) {
+            return "Output file is not writable: " + output;
+        }
+        if (!Files.isDirectory(output.toAbsolutePath().getParent())) {
+            return "Output folder does not exist: " + output.toAbsolutePath().getParent();
+        }
+        return null;
+    }
+
     // isSameFile also catches different spellings of one file, e.g. "a.asm" and "./a.asm"
     private static boolean isSameFile(Path a, Path b) throws IOException {
         return Files.exists(b) && Files.isSameFile(a, b);
@@ -67,7 +93,7 @@ public class Main implements Callable<Integer> {
     private static boolean confirmOverwrite(Path path) throws IOException {
         System.err.print(path + " already exists. Overwrite? [y/N] ");
         String answer = new BufferedReader(new InputStreamReader(System.in)).readLine();
-        return answer != null && YES_ANSWERS.contains(answer.trim().toLowerCase());
+        return answer != null && YES_ANSWERS.contains(answer.trim().toLowerCase(Locale.ROOT));
     }
 
     public static void main(String[] args) {
