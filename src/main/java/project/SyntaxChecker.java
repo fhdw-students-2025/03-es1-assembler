@@ -6,7 +6,6 @@ import project.records.InstructionDefinition;
 
 import java.util.ArrayList;
 import java.util.HashMap;
-import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.function.Consumer;
@@ -24,21 +23,23 @@ public class SyntaxChecker {
     );
 
     private final Map<String, Integer> definedLabels = new HashMap<>();
-    private final Map<String, Integer> usedLabels = new LinkedHashMap<>();
+    private final List<Instruction> labelUses = new ArrayList<>();
 
     private static final String LABEL_NAME_PATTERN = "[A-Za-z_][A-Za-z0-9_]{2,}";
-    private static final String LABEL_DEFINITION_PATTERN = LABEL_NAME_PATTERN + ":";
+    private static final String LABEL_SUFFIX = ":";
+    private static final String HEX_PATTERN = "[0-9A-Fa-f]+";
     private static final String ADDRESS_PATTERN = "[0-9A-Fa-f]{2}";
     private static final String VALUE_PATTERN = "[0-9A-Fa-f]";
     private static final String ERROR_PREFIX = "Line ";
 
     private boolean isCallOpen = false;
+    private int openCallLine;
 
     private final List<String> errors = new ArrayList<>();
 
     public void checkSyntax(List<Instruction> instructions) {
         definedLabels.clear();
-        usedLabels.clear();
+        labelUses.clear();
         errors.clear();
         isCallOpen = false;
 
@@ -47,14 +48,21 @@ public class SyntaxChecker {
         }
 
         if (isCallOpen) {
-            errors.add("EOF reached with no closing \"call\"");
+            addError(openCallLine, "\"CALL\" has no closing \"CALL\" until the end of the file");
         }
 
-        usedLabels.forEach((name, lineNumber) -> {
-            if (!definedLabels.containsKey(name)) {
-                addError(lineNumber, "undefined label \"" + name + "\"");
+        checkLabelUses();
+    }
+
+    // Runs last, because a label may be defined after its use
+    private void checkLabelUses() {
+        for (Instruction instruction : labelUses) {
+            String name = instruction.operand();
+            if (!definedLabels.containsKey(name.toUpperCase())) {
+                String hint = name.matches(HEX_PATTERN) ? " (an address has exactly two hex digits 00-FF)" : "";
+                addError(instruction.lineNumber(), "undefined label \"" + name + "\"" + hint);
             }
-        });
+        }
     }
 
     private void checkInstruction(Instruction instruction) {
@@ -70,7 +78,7 @@ public class SyntaxChecker {
     }
 
     private InstructionType resolveType(String mnemonic) {
-        if (mnemonic.matches(LABEL_DEFINITION_PATTERN)) {
+        if (mnemonic.endsWith(LABEL_SUFFIX)) {
             return InstructionType.JUMP_TOKEN;
         }
         InstructionDefinition definition = INSTRUCTIONS.get(mnemonic);
@@ -82,12 +90,17 @@ public class SyntaxChecker {
         int lineNumber = instruction.lineNumber();
         String mnemonic = instruction.mnemonic();
 
-        if (instruction.operands().size() != 1) {
+        if (instruction.operands().size() > 1) {
+            addError(lineNumber, "\"" + mnemonic + "\" takes at most one address operand");
+            isCallOpen = false; // avoids a second error about the same CALL
+            return;
+        }
+
+        if (!instruction.hasOperand()) {
             if (!isCallOpen) {
                 addError(lineNumber, "\"" + mnemonic + "\" requires one address operand");
-            } else {
-                isCallOpen = false;
             }
+            isCallOpen = false;
             return;
         }
 
@@ -98,6 +111,7 @@ public class SyntaxChecker {
 
         checkAddressOrLabel(instruction);
         isCallOpen = true;
+        openCallLine = lineNumber;
     }
 
     private void validateValue(Instruction instruction) {
@@ -134,7 +148,13 @@ public class SyntaxChecker {
     private void validateTokenDefinition(Instruction instruction) {
         int lineNumber = instruction.lineNumber();
         String mnemonic = instruction.mnemonic();
-        String name = mnemonic.substring(0, mnemonic.length() - 1).toUpperCase();
+        String name = mnemonic.substring(0, mnemonic.length() - LABEL_SUFFIX.length());
+
+        if (!name.matches(LABEL_NAME_PATTERN)) {
+            addError(lineNumber, "invalid label name \"" + name
+                    + "\" (at least three letters, digits or underscores, not starting with a digit)");
+            return;
+        }
 
         if (INSTRUCTIONS.containsKey(name)) {
             addError(lineNumber, "label \"" + mnemonic + "\" must not be named like an instruction");
@@ -152,10 +172,10 @@ public class SyntaxChecker {
         String operand = instruction.operand();
 
         if (operand.matches(LABEL_NAME_PATTERN)) {
-            usedLabels.putIfAbsent(operand.toUpperCase(), instruction.lineNumber());
+            labelUses.add(instruction);
         } else if (!isValidAddress(operand)) {
             addError(instruction.lineNumber(),
-                    "invalid address \"" + operand + "\" (expected two hex digits 00-FF or a label name)");
+                    "invalid address \"" + operand + "\" (expected two hex digits 00-FF or a label name with at least three characters)");
         }
     }
 

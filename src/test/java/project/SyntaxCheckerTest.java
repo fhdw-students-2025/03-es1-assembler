@@ -108,7 +108,7 @@ class SyntaxCheckerTest {
 
     @Test
     void callThatIsNeverClosedIsRejected() {
-        assertEquals(List.of("EOF reached with no closing \"call\""), errorsFor("CALL 20"));
+        assertEquals(List.of("Line 1: \"CALL\" has no closing \"CALL\" until the end of the file"), errorsFor("CALL 20"));
     }
 
     @Test
