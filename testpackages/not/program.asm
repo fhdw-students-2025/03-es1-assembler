@@ -1,0 +1,9 @@
+; NOT: NOT 0110 = 1001, B is ignored
+SET 5
+SET 6
+LOAD FF
+SWAP
+LOAD FE
+NOT
+halt:
+JUMP halt

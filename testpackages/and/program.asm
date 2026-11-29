@@ -1,0 +1,9 @@
+; AND: 1100 AND 1010 = 1000
+SET A
+SET C
+LOAD FF
+SWAP
+LOAD FE
+AND
+halt:
+JUMP halt
