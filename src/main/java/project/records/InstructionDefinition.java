@@ -1,8 +1,8 @@
 package project.records;
 
-import project.constants.OperandType;
+import project.constants.InstructionType;
 
 public record InstructionDefinition(
         String opcode,
-        OperandType operandType
+        InstructionType instructionType
 ) {}
