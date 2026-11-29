@@ -2,7 +2,6 @@ package project;
 
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
-import org.junit.jupiter.api.Disabled;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -16,6 +15,7 @@ import java.io.PrintStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
 
@@ -97,24 +97,40 @@ class MainTest {
         assertErrorInLine(3, run("ADD", "; comments count as lines", line));
     }
 
-    @Disabled("pending: NumberFormatException, the return is not checked for operands")
     @ParameterizedTest
     @ValueSource(strings = {"CALL ZZ QQ", "CALL ; text"})
     void returnWithExtraOperandsDoesNotCrash(String line) throws Exception {
         assertErrorInLine(2, run("CALL 20", line));
     }
 
-    @Disabled("pending: message has no line number")
     @Test
     void callThatIsNeverClosedHasALineNumber() throws Exception {
         assertErrorInLine(2, run("ADD", "CALL 20"));
     }
 
     // Cell 257 is the first that does not fit
-    @Disabled("pending: message has no line number")
     @Test
     void programThatIsTooLargeHasALineNumber() throws Exception {
         assertErrorInLine(257, run(Collections.nCopies(257, "ADD").toArray(String[]::new)));
+    }
+
+    // 255 instructions and one SET fill the memory, the second SET does not fit
+    @Test
+    void setThatDoesNotFitHasALineNumber() throws Exception {
+        String[] lines = Collections.nCopies(257, "SET 1").toArray(String[]::new);
+        Arrays.fill(lines, 0, 255, "ADD");
+
+        assertErrorInLine(257, run(lines));
+    }
+
+    // The label stands behind the last cell, so its address 100 can't be encoded
+    @Test
+    void labelBehindTheMemoryHasALineNumber() throws Exception {
+        String[] lines = Collections.nCopies(255, "ADD").toArray(String[]::new);
+        lines[0] = "JUMP end";
+        lines[254] = "end:";
+
+        assertErrorInLine(1, run(lines));
     }
 
     // ---------- File handling ----------
@@ -175,7 +191,6 @@ class MainTest {
     }
 
     // Windows editors may write a byte order mark in front of the first line
-    @Disabled("pending: byte order mark is read as part of the first mnemonic")
     @Test
     void byteOrderMarkIsIgnored() throws Exception {
         assertEquals(0, run("﻿ADD"));

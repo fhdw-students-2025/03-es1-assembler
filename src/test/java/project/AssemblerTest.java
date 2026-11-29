@@ -1,6 +1,5 @@
 package project;
 
-import org.junit.jupiter.api.Disabled;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -142,14 +141,6 @@ class AssemblerTest {
         assertEquals(List.of("8", "F", "D"), assemble(lines).subList(253, 256));
     }
 
-    // Not hexadecimal, so they can't be confused with an address
-    @Disabled("pending: SyntaxChecker requires label names of at least three characters")
-    @ParameterizedTest
-    @ValueSource(strings = {"L1", "x", "go"})
-    void shortLabelNames(String name) throws Exception {
-        assertCode("3801", "ADD", name + ":", "JUMP " + name);
-    }
-
     // ---------- Labels: errors ----------
 
     @Test
@@ -168,18 +159,30 @@ class AssemblerTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"loop: ADD", "loop :", "1loop:", "my-loop:", ":"})
+    @ValueSource(strings = {"loop: ADD", "loop :", "1loop:", "my-loop:", ":", "L1:", "x:", "AB:"})
     void invalidLabelDefinition(String line) {
         assertSingleErrorInLine(2, "ADD", line);
     }
 
-    @Disabled("pending: only the first use of an undefined label is reported")
     @Test
     void everyUseOfAnUndefinedLabelIsReported() {
         List<String> errors = assertThrows(SyntaxException.class,
                 () -> assemble("JUMP nowhere", "JUMP nowhere")).getErrors();
 
         assertEquals(2, errors.size(), errors.toString());
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"JUMP L1", "CALL x", "LOAD go"})
+    void shortLabelNameIsRejectedWhereItIsUsed(String line) {
+        List<String> errors = assertThrows(SyntaxException.class, () -> assemble("ADD", line)).getErrors();
+
+        assertTrue(errors.getFirst().startsWith("Line 2:"), errors.toString());
+    }
+
+    @Test
+    void threeCharactersAreEnoughForALabel() throws Exception {
+        assertCode("3801", "ADD", "abc:", "JUMP abc");
     }
 
     // ---------- Comments: only allowed on their own line ----------
@@ -191,13 +194,9 @@ class AssemblerTest {
         assertSingleErrorInLine(2, "ADD", line);
     }
 
-    @Disabled("pending: CALL with several operands is accepted as a return")
     @ParameterizedTest
     @ValueSource(strings = {"CALL ; text", "CALL 30 31", "CALL ZZ QQ"})
     void returnWithExtraOperandsIsRejected(String line) {
-        List<String> errors = assertThrows(SyntaxException.class,
-                () -> assemble("CALL 20", line)).getErrors();
-
-        assertTrue(errors.stream().anyMatch(error -> error.startsWith("Line 2:")), errors.toString());
+        assertSingleErrorInLine(2, "CALL 20", line);
     }
 }

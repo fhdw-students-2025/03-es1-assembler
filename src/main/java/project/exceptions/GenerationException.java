@@ -1,7 +1,7 @@
 package project.exceptions;
 
 public class GenerationException extends Exception{
-    public GenerationException(String message) {
-        super(message);
+    public GenerationException(int lineNumber, String message) {
+        super("Line " + lineNumber + ": " + message);
     }
 }
