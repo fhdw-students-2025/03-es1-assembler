@@ -17,6 +17,7 @@ import java.util.List;
 public class Assembler {
 
     private static final String COMMENT_PREFIX = ";";
+    private static final String BYTE_ORDER_MARK = "\uFEFF"; // written by some Windows editors
 
     public void assemble(Path sourcePath, Path outputPath) throws IOException, SyntaxException, GenerationException {
         List<SourceLine> sourceLines = readSourceLines(sourcePath);
@@ -56,7 +57,11 @@ public class Assembler {
         int lineNumber = 0;
         try (BufferedReader reader = new BufferedReader(new FileReader(sourcePath.toFile()))) {
             for (String text : reader.readAllLines()) {
-                sourceLines.add(new SourceLine(++lineNumber, text));
+                lineNumber++;
+                if (lineNumber == 1 && text.startsWith(BYTE_ORDER_MARK)) {
+                    text = text.substring(BYTE_ORDER_MARK.length());
+                }
+                sourceLines.add(new SourceLine(lineNumber, text));
             }
         }
         return sourceLines;

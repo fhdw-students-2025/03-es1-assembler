@@ -6,9 +6,10 @@ import project.records.InstructionDefinition;
 
 import java.util.ArrayList;
 import java.util.HashMap;
-import java.util.LinkedHashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.function.Consumer;
 
 import static project.constants.InstructionSet.*;
@@ -24,37 +25,39 @@ public class SyntaxChecker {
     );
 
     private final Map<String, Integer> definedLabels = new HashMap<>();
-    private final Map<String, Integer> usedLabels = new LinkedHashMap<>();
+    private final List<Instruction> labelUses = new ArrayList<>();
 
     private static final String LABEL_NAME_PATTERN = "[A-Za-z_][A-Za-z0-9_]{2,}";
-    private static final String LABEL_DEFINITION_PATTERN = LABEL_NAME_PATTERN + ":";
+    private static final String LABEL_SUFFIX = ":";
+    private static final String HEX_PATTERN = "[0-9A-Fa-f]+";
     private static final String ADDRESS_PATTERN = "[0-9A-Fa-f]{2}";
     private static final String VALUE_PATTERN = "[0-9A-Fa-f]";
     private static final String ERROR_PREFIX = "Line ";
-
-    private boolean isCallOpen = false;
 
     private final List<String> errors = new ArrayList<>();
 
     public void checkSyntax(List<Instruction> instructions) {
         definedLabels.clear();
-        usedLabels.clear();
+        labelUses.clear();
         errors.clear();
-        isCallOpen = false;
 
         for (Instruction instruction : instructions) {
             checkInstruction(instruction);
         }
 
-        if (isCallOpen) {
-            errors.add("EOF reached with no closing \"call\"");
-        }
+        checkLabelUses();
+        checkCalls(instructions);
+    }
 
-        usedLabels.forEach((name, lineNumber) -> {
-            if (!definedLabels.containsKey(name)) {
-                addError(lineNumber, "undefined label \"" + name + "\"");
+    // Runs last, because a label may be defined after its use
+    private void checkLabelUses() {
+        for (Instruction instruction : labelUses) {
+            String name = instruction.operand();
+            if (!definedLabels.containsKey(name.toUpperCase())) {
+                String hint = name.matches(HEX_PATTERN) ? " (an address has exactly two hex digits 00-FF)" : "";
+                addError(instruction.lineNumber(), "undefined label \"" + name + "\"" + hint);
             }
-        });
+        }
     }
 
     private void checkInstruction(Instruction instruction) {
@@ -70,34 +73,86 @@ public class SyntaxChecker {
     }
 
     private InstructionType resolveType(String mnemonic) {
-        if (mnemonic.matches(LABEL_DEFINITION_PATTERN)) {
+        if (mnemonic.endsWith(LABEL_SUFFIX)) {
             return InstructionType.JUMP_TOKEN;
         }
         InstructionDefinition definition = INSTRUCTIONS.get(mnemonic);
         return definition == null ? null : definition.instructionType();
     }
 
-    //CALL can't be called without operand, before being called exactly once with adr operand
+    // Only the operand is checked here, calls and returns are matched in checkCalls
     private void validateOptionalAddress(Instruction instruction) {
-        int lineNumber = instruction.lineNumber();
-        String mnemonic = instruction.mnemonic();
+        if (instruction.operands().size() > 1) {
+            addError(instruction.lineNumber(),
+                    "\"" + instruction.mnemonic() + "\" takes at most one address operand");
+        } else if (instruction.hasOperand()) {
+            checkAddressOrLabel(instruction);
+        }
+    }
 
-        if (instruction.operands().size() != 1) {
-            if (!isCallOpen) {
-                addError(lineNumber, "\"" + mnemonic + "\" requires one address operand");
-            } else {
-                isCallOpen = false;
+    // The hardware stores one return address, so a called routine must not call another one.
+    // Runs last, because a routine may stand before or after its call.
+    private void checkCalls(List<Instruction> instructions) {
+        List<Instruction> calls = instructions.stream().filter(this::isCall).toList();
+        List<Instruction> returns = instructions.stream().filter(this::isReturn).toList();
+
+        // The meaning of a CALL with too many operands is unknown, it already has its own error
+        if (instructions.stream().anyMatch(this::isMalformedCall)) {
+            return;
+        }
+
+        if (calls.isEmpty()) {
+            returns.forEach(instruction -> addError(instruction.lineNumber(),
+                    "\"CALL\" without an address returns from a routine, but no routine is called"));
+        }
+
+        Set<String> checkedRoutines = new HashSet<>();
+        Set<Integer> nestedCallLines = new HashSet<>();
+        for (Instruction call : calls) {
+            String name = call.operand().toUpperCase();
+            if (definedLabels.containsKey(name)) {
+                if (checkedRoutines.add(name)) {
+                    checkRoutine(name, instructions, nestedCallLines);
+                }
+            } else if (isValidAddress(call.operand()) && returns.isEmpty()) {
+                addError(call.lineNumber(), "\"CALL\" has no returning \"CALL\" in the program");
             }
-            return;
         }
+    }
 
-        if (isCallOpen) {
-            addError(lineNumber, "\"" + mnemonic + "\" cannot be called with an address twice");
-            return;
+    // Reads from the label to the first return. Jumps inside the routine are not followed.
+    private void checkRoutine(String name, List<Instruction> instructions, Set<Integer> nestedCallLines) {
+        int labelLine = definedLabels.get(name);
+
+        for (Instruction instruction : instructions) {
+            if (instruction.lineNumber() < labelLine) {
+                continue;
+            }
+            if (isReturn(instruction)) {
+                return;
+            }
+            if (isCall(instruction) && nestedCallLines.add(instruction.lineNumber())) {
+                addError(instruction.lineNumber(),
+                        "nested \"CALL\" inside routine \"" + name + "\" is not supported");
+            }
         }
+        addError(labelLine, "routine \"" + name + "\" has no returning \"CALL\"");
+    }
 
-        checkAddressOrLabel(instruction);
-        isCallOpen = true;
+    private boolean isCall(Instruction instruction) {
+        return isOptionalAddress(instruction) && instruction.operands().size() == 1;
+    }
+
+    private boolean isReturn(Instruction instruction) {
+        return isOptionalAddress(instruction) && !instruction.hasOperand();
+    }
+
+    private boolean isMalformedCall(Instruction instruction) {
+        return isOptionalAddress(instruction) && instruction.operands().size() > 1;
+    }
+
+    private boolean isOptionalAddress(Instruction instruction) {
+        return resolveType(instruction.mnemonic()) == InstructionType.OPTIONAL_ADDRESS_OPERAND;
     }
 
     private void validateValue(Instruction instruction) {
@@ -134,7 +189,13 @@ public class SyntaxChecker {
     private void validateTokenDefinition(Instruction instruction) {
         int lineNumber = instruction.lineNumber();
         String mnemonic = instruction.mnemonic();
-        String name = mnemonic.substring(0, mnemonic.length() - 1).toUpperCase();
+        String name = mnemonic.substring(0, mnemonic.length() - LABEL_SUFFIX.length());
+
+        if (!name.matches(LABEL_NAME_PATTERN)) {
+            addError(lineNumber, "invalid label name \"" + name
+                    + "\" (at least three letters, digits or underscores, not starting with a digit)");
+            return;
+        }
 
         if (INSTRUCTIONS.containsKey(name)) {
             addError(lineNumber, "label \"" + mnemonic + "\" must not be named like an instruction");
@@ -152,10 +213,10 @@ public class SyntaxChecker {
         String operand = instruction.operand();
 
         if (operand.matches(LABEL_NAME_PATTERN)) {
-            usedLabels.putIfAbsent(operand.toUpperCase(), instruction.lineNumber());
+            labelUses.add(instruction);
         } else if (!isValidAddress(operand)) {
             addError(instruction.lineNumber(),
-                    "invalid address \"" + operand + "\" (expected two hex digits 00-FF or a label name)");
+                    "invalid address \"" + operand + "\" (expected two hex digits 00-FF or a label name with at least three characters)");
         }
     }
 

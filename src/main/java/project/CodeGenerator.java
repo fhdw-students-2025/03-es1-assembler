@@ -46,10 +46,6 @@ public class CodeGenerator {
         collectingLabels = false;
         encodeAll(instructions);
 
-        if (machineCode.size() + values.size() > MEMORY_SIZE) {
-            throw new GenerationException("Generated File exceeds the Memory-size of:" + MEMORY_SIZE);
-        }
-
         while (machineCode.size() < MEMORY_SIZE) {
             machineCode.add("0");
         }
@@ -64,6 +60,14 @@ public class CodeGenerator {
         machineCode = new ArrayList<>();
         for (Instruction instruction : instructions) {
             encodeInstruction(instruction);
+            checkMemorySize(instruction);
+        }
+    }
+
+    private void checkMemorySize(Instruction instruction) throws GenerationException {
+        if (machineCode.size() + values.size() > MEMORY_SIZE) {
+            throw new GenerationException(instruction.lineNumber(),
+                    "program does not fit into the memory (" + MEMORY_SIZE + " cells)");
         }
     }
 
@@ -83,7 +87,7 @@ public class CodeGenerator {
 
         InstructionDefinition definition = INSTRUCTIONS.get(instruction.mnemonic());
         if (definition == null) {
-            throw new GenerationException("CodeGenerator received unchecked instruction: " + instruction);
+            throw new GenerationException(instruction.lineNumber(), "CodeGenerator received unchecked instruction: " + instruction);
         }
         generateStrategies.get(definition.instructionType()).generate(instruction);
     }
@@ -112,7 +116,7 @@ public class CodeGenerator {
 
     private void generateAdr(Instruction instruction) throws GenerationException {
         generateNoOp(instruction);
-        emitAddress(collectingLabels ? 0 : resolveAddress(instruction.operand()));
+        emitAddress(collectingLabels ? 0 : resolveAddress(instruction));
     }
 
     private void generateNoOp(Instruction instruction) {
@@ -120,12 +124,13 @@ public class CodeGenerator {
     }
 
     //if operand is registered in labels, label address is used
-    private int resolveAddress(String operand) throws GenerationException {
+    private int resolveAddress(Instruction instruction) throws GenerationException {
+        String operand = instruction.operand();
         Integer labelAddress = labels.get(operand.toUpperCase());
         int address = labelAddress != null ? labelAddress : Integer.parseInt(operand, HEX_RADIX);
 
         if (address >= MEMORY_SIZE) {
-            throw new GenerationException("\"" + operand + "\" points behind the memory (address " + address + ")");
+            throw new GenerationException(instruction.lineNumber(), "\"" + operand + "\" points behind the memory (address " + address + ")");
         }
         return address;
     }
