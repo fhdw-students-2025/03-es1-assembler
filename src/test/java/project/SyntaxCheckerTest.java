@@ -94,7 +94,7 @@ class SyntaxCheckerTest {
         assertSingleErrorInLine(1, errorsFor(line));
     }
 
-    // ---------- CALL: "CALL adr" opens, "CALL" closes ----------
+    // ---------- CALL: "CALL adr" calls, "CALL" returns ----------
 
     @Test
     void twoCallsOneAfterAnotherAreValid() {
@@ -108,12 +108,57 @@ class SyntaxCheckerTest {
 
     @Test
     void callThatIsNeverClosedIsRejected() {
-        assertEquals(List.of("Line 1: \"CALL\" has no closing \"CALL\" until the end of the file"), errorsFor("CALL 20"));
+        assertEquals(List.of("Line 1: \"CALL\" has no returning \"CALL\" in the program"), errorsFor("CALL 20"));
     }
 
     @Test
-    void secondCallBeforeReturnIsRejected() {
-        assertSingleErrorInLine(2, errorsFor("CALL 20", "CALL 30", "CALL"));
+    void severalRoutinesAndCallsAreValid() {
+        assertEquals(List.of(), errorsFor(
+                "CALL first", "CALL second", "CALL first", "halt:", "JUMP halt",
+                "first:", "ADD", "CALL", "second:", "SUB", "CALL"));
+    }
+
+    @Test
+    void routineMayStandBeforeItsCall() {
+        assertEquals(List.of(), errorsFor(
+                "JUMP main", "routine:", "ADD", "CALL", "main:", "CALL routine", "halt:", "JUMP halt"));
+    }
+
+    @Test
+    void nestedCallIsRejectedOuterRoutineFirst() {
+        assertEquals(List.of("Line 5: nested \"CALL\" inside routine \"OUTER\" is not supported"), errorsFor(
+                "CALL outer", "halt:", "JUMP halt",
+                "outer:", "CALL inner", "CALL", "inner:", "ADD", "CALL"));
+    }
+
+    @Test
+    void nestedCallIsRejectedInnerRoutineFirst() {
+        assertSingleErrorInLine(8, errorsFor(
+                "CALL outer", "halt:", "JUMP halt",
+                "inner:", "ADD", "CALL", "outer:", "CALL inner", "CALL"));
+    }
+
+    @Test
+    void recursionIsRejected() {
+        assertSingleErrorInLine(4, errorsFor(
+                "CALL routine", "JUMP 03", "routine:", "CALL routine", "CALL"));
+    }
+
+    // The return of the first routine must not count for the second one
+    @Test
+    void everyRoutineNeedsItsOwnReturn() {
+        assertEquals(List.of("Line 7: routine \"SECOND\" has no returning \"CALL\""), errorsFor(
+                "CALL first", "CALL second", "JUMP 06", "first:", "ADD", "CALL", "second:", "SUB"));
+    }
+
+    @Test
+    void routineThatIsCalledTwiceReportsItsErrorOnce() {
+        assertSingleErrorInLine(4, errorsFor("CALL routine", "CALL routine", "JUMP 06", "routine:", "ADD"));
+    }
+
+    @Test
+    void undefinedRoutineIsOnlyReportedAsUndefinedLabel() {
+        assertSingleErrorInLine(1, errorsFor("CALL nowhere", "CALL"));
     }
 
     // ---------- Behaviour of the checker itself ----------

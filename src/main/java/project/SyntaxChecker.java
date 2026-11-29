@@ -6,8 +6,10 @@ import project.records.InstructionDefinition;
 
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.function.Consumer;
 
 import static project.constants.InstructionSet.*;
@@ -32,26 +34,19 @@ public class SyntaxChecker {
     private static final String VALUE_PATTERN = "[0-9A-Fa-f]";
     private static final String ERROR_PREFIX = "Line ";
 
-    private boolean isCallOpen = false;
-    private int openCallLine;
-
     private final List<String> errors = new ArrayList<>();
 
     public void checkSyntax(List<Instruction> instructions) {
         definedLabels.clear();
         labelUses.clear();
         errors.clear();
-        isCallOpen = false;
 
         for (Instruction instruction : instructions) {
             checkInstruction(instruction);
         }
 
-        if (isCallOpen) {
-            addError(openCallLine, "\"CALL\" has no closing \"CALL\" until the end of the file");
-        }
-
         checkLabelUses();
+        checkCalls(instructions);
     }
 
     // Runs last, because a label may be defined after its use
@@ -85,33 +80,79 @@ public class SyntaxChecker {
         return definition == null ? null : definition.instructionType();
     }
 
-    //CALL can't be called without operand, before being called exactly once with adr operand
+    // Only the operand is checked here, calls and returns are matched in checkCalls
     private void validateOptionalAddress(Instruction instruction) {
-        int lineNumber = instruction.lineNumber();
-        String mnemonic = instruction.mnemonic();
-
         if (instruction.operands().size() > 1) {
-            addError(lineNumber, "\"" + mnemonic + "\" takes at most one address operand");
-            isCallOpen = false; // avoids a second error about the same CALL
+            addError(instruction.lineNumber(),
+                    "\"" + instruction.mnemonic() + "\" takes at most one address operand");
+        } else if (instruction.hasOperand()) {
+            checkAddressOrLabel(instruction);
+        }
+    }
+
+    // The hardware stores one return address, so a called routine must not call another one.
+    // Runs last, because a routine may stand before or after its call.
+    private void checkCalls(List<Instruction> instructions) {
+        List<Instruction> calls = instructions.stream().filter(this::isCall).toList();
+        List<Instruction> returns = instructions.stream().filter(this::isReturn).toList();
+
+        // The meaning of a CALL with too many operands is unknown, it already has its own error
+        if (instructions.stream().anyMatch(this::isMalformedCall)) {
             return;
         }
 
-        if (!instruction.hasOperand()) {
-            if (!isCallOpen) {
-                addError(lineNumber, "\"" + mnemonic + "\" requires one address operand");
+        if (calls.isEmpty()) {
+            returns.forEach(instruction -> addError(instruction.lineNumber(),
+                    "\"CALL\" without an address returns from a routine, but no routine is called"));
+        }
+
+        Set<String> checkedRoutines = new HashSet<>();
+        Set<Integer> nestedCallLines = new HashSet<>();
+        for (Instruction call : calls) {
+            String name = call.operand().toUpperCase();
+            if (definedLabels.containsKey(name)) {
+                if (checkedRoutines.add(name)) {
+                    checkRoutine(name, instructions, nestedCallLines);
+                }
+            } else if (isValidAddress(call.operand()) && returns.isEmpty()) {
+                addError(call.lineNumber(), "\"CALL\" has no returning \"CALL\" in the program");
             }
-            isCallOpen = false;
-            return;
         }
+    }
 
-        if (isCallOpen) {
-            addError(lineNumber, "\"" + mnemonic + "\" cannot be called with an address twice");
-            return;
+    // Reads from the label to the first return. Jumps inside the routine are not followed.
+    private void checkRoutine(String name, List<Instruction> instructions, Set<Integer> nestedCallLines) {
+        int labelLine = definedLabels.get(name);
+
+        for (Instruction instruction : instructions) {
+            if (instruction.lineNumber() < labelLine) {
+                continue;
+            }
+            if (isReturn(instruction)) {
+                return;
+            }
+            if (isCall(instruction) && nestedCallLines.add(instruction.lineNumber())) {
+                addError(instruction.lineNumber(),
+                        "nested \"CALL\" inside routine \"" + name + "\" is not supported");
+            }
         }
+        addError(labelLine, "routine \"" + name + "\" has no returning \"CALL\"");
+    }
 
-        checkAddressOrLabel(instruction);
-        isCallOpen = true;
-        openCallLine = lineNumber;
+    private boolean isCall(Instruction instruction) {
+        return isOptionalAddress(instruction) && instruction.operands().size() == 1;
+    }
+
+    private boolean isReturn(Instruction instruction) {
+        return isOptionalAddress(instruction) && !instruction.hasOperand();
+    }
+
+    private boolean isMalformedCall(Instruction instruction) {
+        return isOptionalAddress(instruction) && instruction.operands().size() > 1;
+    }
+
+    private boolean isOptionalAddress(Instruction instruction) {
+        return resolveType(instruction.mnemonic()) == InstructionType.OPTIONAL_ADDRESS_OPERAND;
     }
 
     private void validateValue(Instruction instruction) {
