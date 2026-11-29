@@ -27,8 +27,15 @@ jobs:
         shell: pwsh # native-image is a .cmd on Windows, which bash can't resolve
         run: native-image -jar target/assembler.jar -o assembler
 
+      - name: Pack test packages
+        shell: pwsh
+        run: Compress-Archive -Path testpackages -DestinationPath testpackages.zip
+
       - name: Create GitHub release
         uses: softprops/action-gh-release@v2
         with:
-          files: assembler.exe
+          files: |
+            assembler.exe
+            target/assembler.jar
+            testpackages.zip
           generate_release_notes: true
