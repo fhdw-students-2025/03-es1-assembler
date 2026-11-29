@@ -57,7 +57,7 @@ changed too.
 | Assumption | Affected packages |
 |---|---|
 | `JUMPC` jumps if C = 1, `JUMPO` if V = 1 and `JUMPZ` if Z = 1 | conditional jump packages |
-| `CALL xx` jumps to `xx`, `CALL` without an operand continues behind the `CALL xx`. **Open:** the encoding of the return is still being clarified | `call` |
+| `CALL xx` jumps to `xx`, `CALL` without an operand continues behind the `CALL xx`. The hardware stores the return address. Both are opcode `F`, the return is a single cell. Nested calls are not supported | `call` |
 | The program starts at address `00` | all packages |
 | In an address the high hex digit comes first | all packages |
 | Program and data share one memory of 256 cells with 4 bits each | all packages |
