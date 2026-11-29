@@ -5,6 +5,7 @@ import project.records.Instruction;
 import project.records.InstructionDefinition;
 
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
@@ -34,7 +35,9 @@ public class SyntaxChecker {
     private static final String VALUE_PATTERN = "[0-9A-Fa-f]";
     private static final String ERROR_PREFIX = "Line ";
 
-    private final List<String> errors = new ArrayList<>();
+    private record SyntaxError(int lineNumber, String message) {}
+
+    private final List<SyntaxError> errors = new ArrayList<>();
 
     public void checkSyntax(List<Instruction> instructions) {
         definedLabels.clear();
@@ -221,10 +224,13 @@ public class SyntaxChecker {
     }
 
     private void addError(int lineNumber, String message) {
-        errors.add(ERROR_PREFIX + lineNumber + ": " + message);
+        errors.add(new SyntaxError(lineNumber, message));
     }
-
+    
     public List<String> getErrors() {
-        return List.copyOf(errors);
+        return errors.stream()
+                .sorted(Comparator.comparingInt(SyntaxError::lineNumber))
+                .map(error -> ERROR_PREFIX + error.lineNumber() + ": " + error.message())
+                .toList();
     }
 }

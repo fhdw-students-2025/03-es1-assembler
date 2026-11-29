@@ -173,6 +173,30 @@ class SyntaxCheckerTest {
         assertTrue(errors.get(2).startsWith("Line 3:"));
     }
 
+    // The errors come from three checks that run one after another: instructions (2, 10), labels (1), calls (6, 4).
+    // Line 10 comes after line 6 only if the numbers are not compared as text.
+    @Test
+    void errorsAreSortedByLineNumber() {
+        assertEquals(List.of(
+                "Line 1: undefined label \"nowhere\"",
+                "Line 2: unknown mnemonic \"NOP\"",
+                "Line 4: routine \"OUTER\" has no returning \"CALL\"",
+                "Line 6: nested \"CALL\" inside routine \"OUTER\" is not supported",
+                "Line 10: \"ADD\" takes no operand"), errorsFor(
+                "JUMP nowhere", "NOP", "CALL outer", "outer:", "ADD",
+                "CALL outer", "ADD", "ADD", "ADD", "ADD 1"));
+    }
+
+    // Line 2 has three errors, they keep the order in which they were found
+    @Test
+    void errorsInTheSameLineKeepTheirOrder() {
+        assertEquals(List.of(
+                "Line 1: label \"ADD:\" must not be named like an instruction",
+                "Line 2: label \"ADD:\" must not be named like an instruction",
+                "Line 2: label \"ADD:\" is already defined in line 1",
+                "Line 2: label definition \"ADD:\" takes no operand"), errorsFor("ADD:", "ADD: x"));
+    }
+
     // The first run leaves an error and an open CALL behind, the second run must not see either
     @Test
     void checkerCanBeReused() {
