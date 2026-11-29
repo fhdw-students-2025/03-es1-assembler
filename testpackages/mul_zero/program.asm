@@ -1,0 +1,9 @@
+; MUL: 0 * 5 = 0
+SET 5
+SET 0
+LOAD FF
+SWAP
+LOAD FE
+MUL
+halt:
+JUMP halt

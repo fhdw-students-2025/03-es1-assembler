@@ -1,0 +1,9 @@
+; OR: 0101 OR 0110 = 0111
+SET 6
+SET 5
+LOAD FF
+SWAP
+LOAD FE
+OR
+halt:
+JUMP halt
