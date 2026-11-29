@@ -30,10 +30,9 @@ Run `assembler --help` for all options.
   - A routine stands in one piece, from its label to its returning `CALL`. The check does not follow jumps.
   - Nested calls are an error, because the hardware stores only one return address.
   - Calls to a fixed address like `CALL 20` are not checked for nesting.
-- Comments start with `;` and need their own line. Behind an instruction they are an error.
-- All syntax errors of a program are reported at once, each with its line number and sorted by it.
-- Every use of an undefined label is reported, not only the first one.
-- A UTF-8 byte order mark at the beginning of the source file is ignored.
+- Comments start with `;` and need their own line. Behind an instruction they are invalid.
+- All syntax errors of a program are reported at once, each with its line number.
+- Every use of an undefined label is reported.
 
 ## Documentation
 

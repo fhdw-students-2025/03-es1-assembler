@@ -128,6 +128,9 @@ Der Assembler meldet einen Syntaxfehler, wenn
 
 Die Prüfung bezieht sich auf die Quelltextreihenfolge, nicht auf den tatsächlichen Kontrollfluss.
 Über feste Adressen aufgerufene Unterprogramme werden nicht auf Verschachtelung geprüft.
+Bei einem `CALL`, dessen erster Operand weder eine Adresse noch der Name einer Sprungmarke sein kann (z. B. `CALL ;return`), ist unklar, ob ein Aufruf oder eine Rückkehr gemeint ist.
+Er wird als Fehler gemeldet, die Prüfung des betroffenen Unterprogramms endet dort.
+Enthält das Programm ein solches `CALL` oder eines mit mehreren Operanden, werden ein im Programm fehlender Aufruf und eine fehlende Rückkehr zu einer festen Adresse erst nach der Korrektur gemeldet.
 
 ```
 CALL routine
@@ -173,6 +176,7 @@ Ist die Ausgabedatei bereits vorhanden, fragt der Assembler vor der Übersetzung
 Mit `y` oder `yes` (unabhängig von Groß-/Kleinschreibung) wird das Überschreiben bestätigt.
 Jede andere sowie eine leere Eingabe brechen den Vorgang ab.
 Die vorhandene Datei bleibt dabei unverändert.
+Ist die Quelldatei nicht lesbar oder der Ausgabepfad nicht beschreibbar, bricht der Assembler ohne Rückfrage ab.
 
 | Fehlersituation | Gemeldete Zeile | Abhilfe |
 |---|---|---|
@@ -191,7 +195,7 @@ Die vorhandene Datei bleibt dabei unverändert.
 
 Meldungen mit Zeilennummer haben die Form `Line <Zeilennummer>: <Meldung>`.
 Die Zeilennummer bezieht sich auf die Quelldatei, Leerzeilen und Kommentare zählen mit.
-Syntaxfehler werden gesammelt und nach Zeilennummern aufsteigend sortiert ausgegeben.
+Syntaxfehler werden gesammelt und nach Zeilennummern aufsteigend sortiert ausgegeben, Einschränkungen bei fehlerhaften `CALL` stehen unter [Unterprogramme](#unterprogramme-call).
 Speicherfehler, also die letzten beiden Zeilen der Tabelle, werden erst nach fehlerfreiem Syntax Check geprüft und einzeln gemeldet.
 Bei Syntax- oder Speicherfehlern wird keine Ausgabedatei geschrieben.
 
@@ -202,6 +206,16 @@ Bei Syntax- oder Speicherfehlern wird keine Ausgabedatei geschrieben.
 | 2 | Quell- und Ausgabedatei identisch, oder ungültiger Kommandozeilenaufruf |
 
 ## Geltungsbereich und Abnahme
+
+### Auslegung des Pflichtenhefts
+
+Das Pflichtenheft legt die folgenden Punkte nicht im Detail fest, sie sind hier verbindlich geregelt:
+
+- **Kommentare:** Unterstützt werden Kommentare in eigenen Zeilen. Kommentare hinter einem Befehl, einer Direktive oder einer Sprungmarke gehören nicht zum Sprachumfang und werden als Syntaxfehler mit Zeilennummer gemeldet.
+- **Adressen:** Adressen werden ohne Präfix geschrieben, also `LOAD 3A`. Die Schreibweise `LOAD 0x3A` wird als Syntaxfehler mit Zeilennummer gemeldet.
+- **Befehlswort:** Ein Befehlswort ist der Inhalt einer 4-Bit-Speicherzelle, also eine Hexadezimalziffer. „Ein Befehlswort pro Zeile“ bedeutet daher eine Speicherzelle pro Zeile. Ein Befehl mit Adresse besteht aus drei Befehlswörtern und belegt drei Zeilen.
+
+### Abnahmekriterien
 
 Die 28 [Testpakete](../testpackages) enthalten jeweils Quelltext, erwarteten Maschinencode und erwartete Register- und Flag-Werte nach Programmende.
 Jedes Testpaket prüft gezielt eine Funktion, die Anleitung steht in [`testpackages/README.md`](../testpackages/README.md).
@@ -214,5 +228,5 @@ Jedes Testpaket prüft gezielt eine Funktion, die Anleitung steht in [`testpacka
 | 4 | Die Ausgabedatei lässt sich in den Programmspeicher laden | Laden auf der Hardware | offen |
 | 5 | Die Übersetzung aller Testpakete läuft als JUnit-Test und ergibt den erwarteten Maschinencode | automatisierter Test aller 28 Testpakete | erfüllt |
 
-Die 206 automatisierten Tests decken 99,3 % der Zeilen (278 von 280) und 98,5 % der Zweige (132 von 134) ab, gemessen mit JaCoCo 0.8.16.
+Die 222 automatisierten Tests decken 99,3 % der Zeilen (296 von 298) und 98,8 % der Zweige (168 von 170) ab, gemessen mit JaCoCo 0.8.16.
 Die Messung wird mit `mvn test` wiederholt, der Bericht liegt danach in `target/site/jacoco/index.html`.
