@@ -1,7 +1,7 @@
 # Spezifikation des Assemblers
 ## Zweck und Funktionsumfang
 
-Der Assembler übersetzt Programme in den gemeinsamen Maschinencode des in ES1 entwickelten Prozessors.
+Der Assembler übersetzt Programme in den Maschinencode des in ES1 entwickelten Prozessors.
 Er setzt die gemeinsame Befehlscodierung voraus.
 Als Eingabe dient eine Textdatei mit Assemblerbefehlen, als Ausgabe entsteht eine Textdatei mit dem Maschinencode.
 Der Assembler führt das Programm nicht aus und überprüft nicht dessen Verhalten zur Laufzeit.
